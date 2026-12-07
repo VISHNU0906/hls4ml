@@ -122,6 +122,43 @@ def test_activations(test_case_id, activation_function, backend, io_type):
         assert list(hls_model.get_layers())[2].attributes['class_name'] == activation_function.__class__.__name__
 
 
+@pytest.mark.parametrize(
+    'layers, input_shape',
+    [
+        ([nn.Linear(4, 4), nn.PReLU(init=0.25)], (4,)),
+        ([nn.Linear(4, 4), nn.PReLU(num_parameters=4)], (4,)),
+        ([nn.Conv1d(3, 4, kernel_size=3), nn.PReLU()], (3, 8)),
+        ([nn.Conv1d(3, 4, kernel_size=3), nn.PReLU(num_parameters=4)], (3, 8)),
+        ([nn.Conv2d(3, 4, kernel_size=3), nn.PReLU(num_parameters=4)], (3, 6, 5)),
+    ],
+    ids=['linear_shared', 'linear_per_channel', 'conv1d_shared', 'conv1d_per_channel', 'conv2d_per_channel'],
+)
+@pytest.mark.parametrize('backend', ['Vivado', 'Vitis'])
+@pytest.mark.parametrize('io_type', ['io_parallel', 'io_stream'])
+def test_prelu_slopes(test_case_id, layers, input_shape, backend, io_type):
+    model = nn.Sequential(*layers)
+    model.eval()
+    prelu = layers[-1]
+    with torch.no_grad():
+        prelu.weight.copy_(torch.linspace(0.1, 0.9, prelu.num_parameters))
+
+    X_input = np.random.rand(10, *input_shape) * 4 - 2
+    pytorch_prediction = model(torch.Tensor(X_input)).detach().numpy()
+    if pytorch_prediction.ndim > 2:
+        pytorch_prediction = np.moveaxis(pytorch_prediction, 1, -1)
+
+    config = config_from_pytorch_model(
+        model, input_shape, default_precision='ap_fixed<32,12>', granularity='name', backend=backend
+    )
+    output_dir = str(test_root_path / test_case_id)
+    hls_model = convert_from_pytorch_model(model, hls_config=config, output_dir=output_dir, backend=backend, io_type=io_type)
+    hls_model.compile()
+
+    hls_prediction = hls_model.predict(X_input).reshape(pytorch_prediction.shape)
+
+    np.testing.assert_allclose(hls_prediction, pytorch_prediction, rtol=0, atol=1e-4)
+
+
 class ReLuModel(nn.Module):
     def __init__(self):
         super().__init__()

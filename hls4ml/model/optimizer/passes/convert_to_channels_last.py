@@ -4,7 +4,7 @@
 
 import numpy as np
 
-from hls4ml.model.layers import GRU, LSTM, Concatenate, Dense, Input, LayerNormalization, Reshape, Softmax, Transpose
+from hls4ml.model.layers import GRU, LSTM, Concatenate, Dense, Input, LayerNormalization, PReLU, Reshape, Softmax, Transpose
 from hls4ml.model.optimizer import OptimizerPass
 from hls4ml.model.optimizer.passes.hgq_proxy_model import FixedPointQuantizer
 from hls4ml.model.types import WeightVariable
@@ -87,6 +87,10 @@ class ChannelsLastConverter(OptimizerPass):
                             node.get_weights(tensor).data = weights_channels_last
                     except KeyError:
                         pass
+                if isinstance(node, PReLU) and len(outshape) > 1:
+                    # The slopes are per element, so they move with the channel axis of the data
+                    param = node.get_weights('param')
+                    param.data = np.moveaxis(param.data, 0, -1)
             try:
                 node.set_attr('data_format', 'channels_last')
             except AttributeError:

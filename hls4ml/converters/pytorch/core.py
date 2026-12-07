@@ -77,7 +77,11 @@ def parse_activation_layer(operation, layer_name, input_names, input_shapes, nod
         if layer['class_name'] == 'ELU':
             layer['activ_param'] = class_object.alpha
         if layer['class_name'] == 'PReLU':
-            layer['param_data'] = class_object.weight.data.numpy()
+            # nn.PReLU has one slope or one per channel (dim 1), but the HLS kernels read one slope per element
+            alpha = class_object.weight.data.numpy()
+            feature_shape = tuple(input_shapes[0][1:])
+            alpha = alpha.reshape((alpha.size,) + (1,) * (len(feature_shape) - 1))
+            layer['param_data'] = np.broadcast_to(alpha, feature_shape).copy()
         if layer['class_name'] == 'Threshold':
             if class_object.value != 0:
                 raise NotImplementedError(
